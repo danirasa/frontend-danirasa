@@ -10,15 +10,12 @@
         <div class="control-group">
           <label class="control-label">Besturingsmodus</label>
           <div class="mode-toggle">
-            <button type="button" class="btn-toggle" :class="{ active: pumpState.mode === 'Auto' }" @click="$emit('set-pump-mode', 'Auto')">
+            <button type="button" class="btn-toggle" :class="{ active: pumpState.mode === 'Auto' }"
+              @click="$emit('set-pump-mode', 'Auto')">
               Automatisch
             </button>
-            <button
-              type="button"
-              class="btn-toggle"
-              :class="{ active: pumpState.mode === 'Handmatig' }"
-              @click="$emit('set-pump-mode', 'Handmatig')"
-            >
+            <button type="button" class="btn-toggle" :class="{ active: pumpState.mode === 'Handmatig' }"
+              @click="$emit('set-pump-mode', 'Handmatig')">
               Handmatig
             </button>
           </div>
@@ -27,20 +24,12 @@
         <div class="control-group">
           <label class="control-label">Handmatige Pomp Actie</label>
           <div class="pump-actions">
-            <button
-              type="button"
-              class="btn-primary btn-success"
-              :disabled="pumpState.isRunning"
-              @click="$emit('toggle-pump', true)"
-            >
+            <button type="button" class="btn-primary btn-success" :disabled="pumpState.isRunning"
+              @click="$emit('toggle-pump', true)">
               ▶️ Start Waterpomp
             </button>
-            <button
-              type="button"
-              class="btn-primary btn-danger"
-              :disabled="!pumpState.isRunning"
-              @click="$emit('toggle-pump', false)"
-            >
+            <button type="button" class="btn-primary btn-danger" :disabled="!pumpState.isRunning"
+              @click="$emit('toggle-pump', false)">
               ⏹️ Stop Waterpomp
             </button>
           </div>
@@ -49,25 +38,13 @@
         <div class="form-row">
           <div class="form-field">
             <label for="pump-interval">Pomp Interval (minuten)</label>
-            <input
-              id="pump-interval"
-              type="number"
-              :value="pumpState.intervalMin"
-              min="1"
-              max="120"
-              @input="updatePumpNumber('intervalMin', $event)"
-            />
+            <input id="pump-interval" type="number" :value="pumpState.intervalMin" min="1" max="120"
+              @input="updatePumpNumber('intervalMin', $event)" />
           </div>
           <div class="form-field">
             <label for="pump-duration">Pompduur per cyclus (seconden)</label>
-            <input
-              id="pump-duration"
-              type="number"
-              :value="pumpState.durationSec"
-              min="5"
-              max="600"
-              @input="updatePumpNumber('durationSec', $event)"
-            />
+            <input id="pump-duration" type="number" :value="pumpState.durationSec" min="5" max="600"
+              @input="updatePumpNumber('durationSec', $event)" />
           </div>
         </div>
       </div>
@@ -83,50 +60,39 @@
           <div class="form-row">
             <div class="form-field">
               <label for="min-ph">Minimale pH Drempel (pH)</label>
-              <input id="min-ph" type="number" step="0.1" :value="settings.minPh" @input="updateSetting('minPh', $event)" />
+              <input id="min-ph" type="number" step="0.1" :value="settings.minPh"
+                @input="updateSetting('minPh', $event)" />
             </div>
             <div class="form-field">
               <label for="max-ph">Maximale pH Waarschuwing (pH)</label>
-              <input id="max-ph" type="number" step="0.1" :value="settings.maxPh" @input="updateSetting('maxPh', $event)" />
+              <input id="max-ph" type="number" step="0.1" :value="settings.maxPh"
+                @input="updateSetting('maxPh', $event)" />
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-field">
               <label for="target-temp">Streeftemperatuur (°C)</label>
-              <input
-                id="target-temp"
-                type="number"
-                step="0.5"
-                :value="settings.targetTemp"
-                @input="updateSetting('targetTemp', $event)"
-              />
+              <input id="target-temp" type="number" step="0.5" :value="settings.targetTemp"
+                @input="updateSetting('targetTemp', $event)" />
             </div>
             <div class="form-field">
               <label for="min-tds">Minimale Voeding / TDS (ppm)</label>
-              <input id="min-tds" type="number" step="10" :value="settings.minTds" @input="updateSetting('minTds', $event)" />
+              <input id="min-tds" type="number" step="10" :value="settings.minTds"
+                @input="updateSetting('minTds', $event)" />
             </div>
           </div>
 
           <div class="form-row">
             <div class="form-field">
               <label for="min-water">Minimaal Waterniveau (mm)</label>
-              <input
-                id="min-water"
-                type="number"
-                step="5"
-                :value="settings.minWaterDistance"
-                @input="updateSetting('minWaterDistance', $event)"
-              />
+              <input id="min-water" type="number" step="5" :value="settings.minWaterDistance"
+                @input="updateSetting('minWaterDistance', $event)" />
             </div>
             <div class="form-field">
               <label for="device-id">Actief Device ID</label>
-              <input
-                id="device-id"
-                type="text"
-                :value="deviceId"
-                @input="$emit('update:device-id', ($event.target as HTMLInputElement).value)"
-              />
+              <input id="device-id" type="text" :value="deviceId"
+                @input="$emit('update:device-id', ($event.target as HTMLInputElement).value)" />
             </div>
           </div>
 
