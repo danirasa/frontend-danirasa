@@ -102,14 +102,14 @@
 
       <footer class="footer-info">
         Laatste update: {{ lastUpdated }} | Device ID: <strong>{{ deviceId }}</strong> | API:
-        <strong>{{ nodeRedUrl }}</strong>
+        <strong>{{ apiDisplayLabel }}</strong>
       </footer>
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import '../assets/sensor-dashboard.css'
 import ControlsTab from './ControlsTab.vue'
 import DashboardTab from './DashboardTab.vue'
@@ -143,9 +143,19 @@ const STORAGE_KEYS = {
   settingsPrefix: 'hydrofarm_settings_',
 }
 
-const DEFAULT_NODE_RED_URL =
-  import.meta.env.VITE_NODE_RED_URL?.trim() || 'http://localhost:1880'
+const DEFAULT_NODE_RED_URL = import.meta.env.VITE_NODE_RED_URL?.trim() || ''
 const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEFAULT_DEVICE_ID?.trim() || 'devicelars'
+
+const resolveInitialNodeRedUrl = (): string => {
+  const saved = localStorage.getItem(STORAGE_KEYS.nodeRedUrl)
+  if (saved === null) return DEFAULT_NODE_RED_URL
+  // Voorkom Mixed Content op HTTPS (Azure) als er nog een oude http:// URL in localStorage stond
+  if (window.location.protocol === 'https:' && saved.startsWith('http://')) {
+    localStorage.setItem(STORAGE_KEYS.nodeRedUrl, '')
+    return ''
+  }
+  return saved
+}
 
 const DEFAULT_SETTINGS: DashboardSettings = {
   minPh: 5.5,
@@ -166,8 +176,9 @@ const TEMP_TOLERANCE_C = 2.0
 const POLLING_INTERVAL_MS = 5000
 
 const activeTab = ref<TabType>('dashboard')
-const nodeRedUrl = ref(localStorage.getItem(STORAGE_KEYS.nodeRedUrl) || DEFAULT_NODE_RED_URL)
+const nodeRedUrl = ref(resolveInitialNodeRedUrl())
 const deviceId = ref(localStorage.getItem(STORAGE_KEYS.deviceId) || DEFAULT_DEVICE_ID)
+const apiDisplayLabel = computed(() => nodeRedUrl.value.trim() || 'Ingebouwde Proxy (/api)')
 const loading = ref(true)
 const isOnline = ref(false)
 const hasSensorData = ref(false)
@@ -402,7 +413,7 @@ const fetchSensorData = async () => {
     const latest = await fetchLatestSensorData(nodeRedUrl.value, deviceId.value, getAuthToken())
 
     if (!isOnline.value) {
-      addLog(`Verbinding hersteld met Node-RED (${nodeRedUrl.value})`, 'info')
+      addLog(`Verbinding hersteld met Node-RED (${apiDisplayLabel.value})`, 'info')
     }
     isOnline.value = true
 
@@ -460,7 +471,7 @@ const fetchSensorData = async () => {
     console.error('Fout bij ophalen van data:', error)
 
     if (isOnline.value || loading.value) {
-      addLog(`Kan geen verbinding maken met Node-RED (${nodeRedUrl.value})`, 'warn')
+      addLog(`Kan geen verbinding maken met Node-RED (${apiDisplayLabel.value})`, 'warn')
     }
     isOnline.value = false
   } finally {
@@ -476,8 +487,8 @@ const applyConnectionConfig = async () => {
   const cleanedUrl = nodeRedUrl.value.trim().replace(/\/+$/, '')
   const cleanedDevice = deviceId.value.trim()
 
-  if (!cleanedUrl || !cleanedDevice) {
-    setSaveFeedback('Vul een geldige Node-RED URL en Device ID in.', 'error')
+  if (!cleanedDevice) {
+    setSaveFeedback('Vul een geldig Device ID in.', 'error')
     return
   }
 
@@ -495,7 +506,7 @@ const applyConnectionConfig = async () => {
   chartVersion.value += 1
   loading.value = true
 
-  addLog(`Verbinding bijgewerkt: ${cleanedUrl} (device: ${cleanedDevice})`, 'info')
+  addLog(`Verbinding bijgewerkt: ${apiDisplayLabel.value} (device: ${cleanedDevice})`, 'info')
   await Promise.all([loadSettingsFromNodeRed(), loadHistoryFromNodeRed(), fetchSensorData()])
 }
 

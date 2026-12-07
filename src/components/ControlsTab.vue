@@ -17,11 +17,11 @@
       <form class="connection-form" @submit.prevent="$emit('apply-connection')">
         <div class="form-row connection-row">
           <div class="form-field">
-            <label for="nodered-url">Node-RED Base URL</label>
+            <label for="nodered-url">Node-RED Base URL (optioneel — leeg = ingebouwde HTTPS-proxy)</label>
             <input
               id="nodered-url"
-              type="url"
-              placeholder="http://localhost:1880"
+              type="text"
+              placeholder="Leeg laten voor ingebouwde proxy (/api → Node-RED)"
               :value="nodeRedUrl"
               @input="$emit('update:node-red-url', ($event.target as HTMLInputElement).value)"
             />
