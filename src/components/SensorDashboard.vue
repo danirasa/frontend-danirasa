@@ -6,16 +6,32 @@
       </div>
 
       <nav class="nav-menu">
-        <a href="#" :class="{ active: activeTab === 'dashboard' }" @click.prevent="activeTab = 'dashboard'">
+        <a
+          href="#"
+          :class="{ active: activeTab === 'dashboard' }"
+          @click.prevent="activeTab = 'dashboard'"
+        >
           <span class="nav-label">Dashboard</span>
         </a>
-        <a href="#" :class="{ active: activeTab === 'controls' }" @click.prevent="activeTab = 'controls'">
-          <span class="nav-label">Besturing & Waardes</span>
+        <a
+          href="#"
+          :class="{ active: activeTab === 'controls' }"
+          @click.prevent="activeTab = 'controls'"
+        >
+          <span class="nav-label">Besturing &amp; Waardes</span>
         </a>
-        <a href="#" :class="{ active: activeTab === 'history' }" @click.prevent="activeTab = 'history'">
-          <span class="nav-label">Data & Historie</span>
+        <a
+          href="#"
+          :class="{ active: activeTab === 'history' }"
+          @click.prevent="activeTab = 'history'"
+        >
+          <span class="nav-label">Data &amp; Historie</span>
         </a>
-        <a href="#" :class="{ active: activeTab === 'security' }" @click.prevent="activeTab = 'security'">
+        <a
+          href="#"
+          :class="{ active: activeTab === 'security' }"
+          @click.prevent="activeTab = 'security'"
+        >
           <span class="nav-label">Account (OAuth)</span>
         </a>
       </nav>
@@ -27,7 +43,10 @@
           <h1 class="title">Vertical Farm Monitor</h1>
           <p class="subtitle">Real-time sensor data, pomp-aansturing en analyse</p>
         </div>
-        <div class="status-badge" :class="{ 'is-live': isOnline, 'is-error': !isOnline && !loading }">
+        <div
+          class="status-badge"
+          :class="{ 'is-live': isOnline, 'is-error': !isOnline && !loading }"
+        >
           <span v-if="isOnline" class="pulse"></span>
           {{ loading ? 'Verbinden...' : isOnline ? 'Systeem Online' : 'Systeem Offline' }}
         </div>
@@ -41,17 +60,28 @@
         :logs="logs"
         :history="history"
         :chart-version="chartVersion"
+        :has-sensor-data="hasSensorData"
       />
       <ControlsTab
         v-if="activeTab === 'controls'"
         :pump-state="pumpState"
         :settings="settings"
         :device-id="deviceId"
-        :save-success-msg="saveSuccessMsg"
+        :node-red-url="nodeRedUrl"
+        :is-online="isOnline"
+        :is-saving-settings="isSavingSettings"
+        :is-sending-pump="isSendingPump"
+        :save-feedback-msg="saveFeedbackMsg"
+        :save-feedback-type="saveFeedbackType"
+        :pump-feedback-msg="pumpFeedbackMsg"
+        :pump-feedback-type="pumpFeedbackType"
         @set-pump-mode="setPumpMode"
         @toggle-pump="togglePump"
         @save-settings="saveSettings"
+        @reset-settings="resetSettings"
+        @apply-connection="applyConnectionConfig"
         @update:device-id="deviceId = $event"
+        @update:node-red-url="nodeRedUrl = $event"
         @update-pump-state="updatePumpNumber"
         @update-setting="updateSetting"
       />
@@ -59,7 +89,9 @@
         v-if="activeTab === 'history'"
         :table-records="tableRecords"
         :settings="settings"
-        @refresh="fetchSensorData"
+        :is-loading="isLoadingHistory"
+        :history-source="historySource"
+        @refresh="refreshAllData"
       />
       <SecurityTab
         v-if="activeTab === 'security'"
@@ -69,7 +101,8 @@
       />
 
       <footer class="footer-info">
-        Laatste update: {{ lastUpdated }} | Device ID: <strong>{{ deviceId }}</strong>
+        Laatste update: {{ lastUpdated }} | Device ID: <strong>{{ deviceId }}</strong> | API:
+        <strong>{{ nodeRedUrl }}</strong>
       </footer>
     </main>
   </div>
@@ -77,33 +110,85 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import axios from 'axios'
 import '../assets/sensor-dashboard.css'
 import ControlsTab from './ControlsTab.vue'
 import DashboardTab from './DashboardTab.vue'
 import HistoryTab from './HistoryTab.vue'
 import SecurityTab from './SecurityTab.vue'
+import {
+  fetchDeviceSettings,
+  fetchLatestSensorData,
+  fetchSensorHistory,
+  formatRecordTime,
+  saveDeviceSettings,
+  sendPumpCommand,
+} from '../services/nodeRedApi'
 import type {
   AuthState,
   ChartHistory,
   DashboardLog,
   DashboardSettings,
+  FeedbackType,
   HistoryRecord,
+  PumpMode,
   PumpState,
   SensorData,
 } from '../types/dashboard'
 
 type TabType = 'dashboard' | 'controls' | 'history' | 'security'
-const activeTab = ref<TabType>('dashboard')
 
-const NODE_RED_BASE_URL = 'http://JOUW-NODE-RED-IP:1880'
-const deviceId = ref('devicelars')
+const STORAGE_KEYS = {
+  nodeRedUrl: 'hydrofarm_nodered_url',
+  deviceId: 'hydrofarm_device_id',
+  settingsPrefix: 'hydrofarm_settings_',
+}
+
+const DEFAULT_NODE_RED_URL =
+  import.meta.env.VITE_NODE_RED_URL?.trim() || 'http://localhost:1880'
+const DEFAULT_DEVICE_ID = import.meta.env.VITE_DEFAULT_DEVICE_ID?.trim() || 'devicelars'
+
+const DEFAULT_SETTINGS: DashboardSettings = {
+  minPh: 5.5,
+  maxPh: 6.5,
+  targetTemp: 21.5,
+  minTds: 600,
+  minWaterDistance: 100,
+}
+
+const DEFAULT_PUMP_STATE: PumpState = {
+  isRunning: false,
+  mode: 'Auto',
+  intervalMin: 15,
+  durationSec: 30,
+}
+
+const TEMP_TOLERANCE_C = 2.0
+const POLLING_INTERVAL_MS = 5000
+
+const activeTab = ref<TabType>('dashboard')
+const nodeRedUrl = ref(localStorage.getItem(STORAGE_KEYS.nodeRedUrl) || DEFAULT_NODE_RED_URL)
+const deviceId = ref(localStorage.getItem(STORAGE_KEYS.deviceId) || DEFAULT_DEVICE_ID)
 const loading = ref(true)
 const isOnline = ref(false)
+const hasSensorData = ref(false)
 const lastUpdated = ref('Nog geen data')
-const saveSuccessMsg = ref('')
+
+const isSavingSettings = ref(false)
+const isSendingPump = ref(false)
+const isLoadingHistory = ref(false)
+const historySource = ref<'mongodb' | 'live'>('live')
+
+const saveFeedbackMsg = ref('')
+const saveFeedbackType = ref<FeedbackType>('info')
+const pumpFeedbackMsg = ref('')
+const pumpFeedbackType = ref<FeedbackType>('info')
 
 let pollingInterval: number | undefined
+let saveMsgTimer: number | undefined
+let pumpMsgTimer: number | undefined
+let lastSensorSignature = ''
+let lastAlertSignature = ''
+
 const chartVersion = ref(0)
 
 const sensorData = ref<SensorData>({
@@ -113,20 +198,8 @@ const sensorData = ref<SensorData>({
   temperature: 0,
 })
 
-const pumpState = ref<PumpState>({
-  isRunning: false,
-  mode: 'Auto',
-  intervalMin: 15,
-  durationSec: 30,
-})
-
-const settings = ref<DashboardSettings>({
-  minPh: 5.5,
-  maxPh: 6.5,
-  targetTemp: 21.5,
-  minTds: 600,
-  minWaterDistance: 100,
-})
+const pumpState = ref<PumpState>({ ...DEFAULT_PUMP_STATE })
+const settings = ref<DashboardSettings>({ ...DEFAULT_SETTINGS })
 
 const tableRecords = ref<HistoryRecord[]>([])
 const authState = ref<AuthState>({
@@ -137,7 +210,7 @@ const authState = ref<AuthState>({
 
 const logs = ref<DashboardLog[]>([
   {
-    time: new Date().toLocaleTimeString('nl-NL'),
+    time: formatRecordTime(),
     message: 'App opgestart. Verbinden met Node-RED API...',
     type: 'info',
   },
@@ -149,25 +222,88 @@ const history: ChartHistory = {
   ph: [],
 }
 
-const addLog = (message: string, type = 'info') => {
+const getAuthToken = (): string | undefined =>
+  authState.value.isAuthenticated ? authState.value.tokenPreview : undefined
+
+const addLog = (message: string, type: DashboardLog['type'] = 'info') => {
   logs.value.unshift({
-    time: new Date().toLocaleTimeString('nl-NL'),
+    time: formatRecordTime(),
     message,
     type,
   })
-  if (logs.value.length > 20) logs.value.pop()
+  if (logs.value.length > 25) logs.value.pop()
 }
 
-const updateChart = () => {
-  const now = new Date().toLocaleTimeString('nl-NL', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  })
+const setSaveFeedback = (msg: string, type: FeedbackType) => {
+  saveFeedbackMsg.value = msg
+  saveFeedbackType.value = type
+  window.clearTimeout(saveMsgTimer)
+  if (msg) {
+    saveMsgTimer = window.setTimeout(() => {
+      saveFeedbackMsg.value = ''
+    }, 4500)
+  }
+}
 
-  history.labels.push(now)
-  history.temp.push(sensorData.value.temperature)
-  history.ph.push(sensorData.value.ph)
+const setPumpFeedback = (msg: string, type: FeedbackType) => {
+  pumpFeedbackMsg.value = msg
+  pumpFeedbackType.value = type
+  window.clearTimeout(pumpMsgTimer)
+  if (msg) {
+    pumpMsgTimer = window.setTimeout(() => {
+      pumpFeedbackMsg.value = ''
+    }, 4500)
+  }
+}
+
+const settingsStorageKey = (id: string) => `${STORAGE_KEYS.settingsPrefix}${id}`
+
+const persistSettingsLocally = () => {
+  localStorage.setItem(
+    settingsStorageKey(deviceId.value),
+    JSON.stringify({
+      ...settings.value,
+      pumpMode: pumpState.value.mode,
+      pumpIntervalMin: pumpState.value.intervalMin,
+      pumpDurationSec: pumpState.value.durationSec,
+    }),
+  )
+}
+
+const loadSettingsLocally = () => {
+  const raw = localStorage.getItem(settingsStorageKey(deviceId.value))
+  if (!raw) return
+  try {
+    const parsed = JSON.parse(raw) as Partial<DashboardSettings> & {
+      pumpMode?: PumpMode
+      pumpIntervalMin?: number
+      pumpDurationSec?: number
+    }
+    if (typeof parsed.minPh === 'number') settings.value.minPh = parsed.minPh
+    if (typeof parsed.maxPh === 'number') settings.value.maxPh = parsed.maxPh
+    if (typeof parsed.targetTemp === 'number') settings.value.targetTemp = parsed.targetTemp
+    if (typeof parsed.minTds === 'number') settings.value.minTds = parsed.minTds
+    if (typeof parsed.minWaterDistance === 'number') {
+      settings.value.minWaterDistance = parsed.minWaterDistance
+    }
+    if (parsed.pumpMode === 'Auto' || parsed.pumpMode === 'Handmatig') {
+      pumpState.value.mode = parsed.pumpMode
+    }
+    if (typeof parsed.pumpIntervalMin === 'number') {
+      pumpState.value.intervalMin = parsed.pumpIntervalMin
+    }
+    if (typeof parsed.pumpDurationSec === 'number') {
+      pumpState.value.durationSec = parsed.pumpDurationSec
+    }
+  } catch {
+    // Negeer ongeldige localStorage data
+  }
+}
+
+const pushChartPoint = (label: string, temp: number, ph: number) => {
+  history.labels.push(label)
+  history.temp.push(temp)
+  history.ph.push(ph)
 
   if (history.labels.length > 20) {
     history.labels.shift()
@@ -177,40 +313,154 @@ const updateChart = () => {
   chartVersion.value += 1
 }
 
+const checkThresholdAlerts = (data: SensorData) => {
+  const alerts: string[] = []
+
+  if (data.ph > 0 && data.ph > settings.value.maxPh) {
+    alerts.push(`pH (${data.ph.toFixed(2)}) boven max (${settings.value.maxPh})`)
+  } else if (data.ph > 0 && data.ph < settings.value.minPh) {
+    alerts.push(`pH (${data.ph.toFixed(2)}) onder min (${settings.value.minPh})`)
+  }
+
+  if (data.temperature > 0 && Math.abs(data.temperature - settings.value.targetTemp) > TEMP_TOLERANCE_C) {
+    alerts.push(
+      `Temperatuur (${data.temperature.toFixed(1)}°C) wijkt af van doel (${settings.value.targetTemp}°C)`,
+    )
+  }
+
+  if (data.tds > 0 && data.tds < settings.value.minTds) {
+    alerts.push(`TDS (${Math.round(data.tds)} ppm) onder min (${settings.value.minTds} ppm)`)
+  }
+
+  if (data.distance > 0 && data.distance > settings.value.minWaterDistance) {
+    alerts.push(
+      `Waterafstand (${Math.round(data.distance)} mm) boven grens (${settings.value.minWaterDistance} mm — waterpeil laag)`,
+    )
+  }
+
+  const signature = alerts.join('|')
+  if (signature && signature !== lastAlertSignature) {
+    for (const alert of alerts) {
+      addLog(`Waarschuwing: ${alert}`, 'warn')
+    }
+  }
+  lastAlertSignature = signature
+}
+
+const loadSettingsFromNodeRed = async () => {
+  loadSettingsLocally()
+  try {
+    const remote = await fetchDeviceSettings(nodeRedUrl.value, deviceId.value, getAuthToken())
+    if (!remote) return
+
+    if (remote.minPh !== undefined) settings.value.minPh = remote.minPh
+    if (remote.maxPh !== undefined) settings.value.maxPh = remote.maxPh
+    if (remote.targetTemp !== undefined) settings.value.targetTemp = remote.targetTemp
+    if (remote.minTds !== undefined) settings.value.minTds = remote.minTds
+    if (remote.minWaterDistance !== undefined) {
+      settings.value.minWaterDistance = remote.minWaterDistance
+    }
+    if (remote.pumpMode) pumpState.value.mode = remote.pumpMode
+    if (remote.pumpIntervalMin !== undefined) {
+      pumpState.value.intervalMin = remote.pumpIntervalMin
+    }
+    if (remote.pumpDurationSec !== undefined) {
+      pumpState.value.durationSec = remote.pumpDurationSec
+    }
+
+    persistSettingsLocally()
+    addLog(`Instellingen geladen vanuit Node-RED voor ${deviceId.value}`, 'info')
+  } catch {
+    // Val stil terug op lokale instellingen als /api/settings nog niet actief of offline is
+  }
+}
+
+const loadHistoryFromNodeRed = async () => {
+  isLoadingHistory.value = true
+  try {
+    const records = await fetchSensorHistory(nodeRedUrl.value, deviceId.value, 30, getAuthToken())
+    if (records.length > 0) {
+      tableRecords.value = records
+      historySource.value = 'mongodb'
+
+      // Vul de grafiek chronologisch met de laatste 20 metingen uit MongoDB
+      const chronological = [...records].slice(0, 20).reverse()
+      history.labels = chronological.map((r) => r.time)
+      history.temp = chronological.map((r) => r.temperature)
+      history.ph = chronological.map((r) => r.ph)
+      chartVersion.value += 1
+    }
+  } catch {
+    // Historie-endpoint optioneel: live metingen vullen de tabel alsnog aan
+  } finally {
+    isLoadingHistory.value = false
+  }
+}
+
 const fetchSensorData = async () => {
   try {
-    const response = await axios.get(`${NODE_RED_BASE_URL}/api/sensors/${deviceId.value}`)
+    const latest = await fetchLatestSensorData(nodeRedUrl.value, deviceId.value, getAuthToken())
 
-    sensorData.value = response.data
-    const nowStr = new Date().toLocaleTimeString('nl-NL')
-    lastUpdated.value = nowStr
-
-    if (!isOnline.value) addLog('Verbinding hersteld met Node-RED', 'info')
-    isOnline.value = true
-    updateChart()
-
-    tableRecords.value.unshift({
-      time: nowStr,
-      device: deviceId.value,
-      temperature: sensorData.value.temperature,
-      ph: sensorData.value.ph,
-      tds: sensorData.value.tds,
-      distance: sensorData.value.distance,
-      pumpRunning: pumpState.value.isRunning,
-    })
-    if (tableRecords.value.length > 30) tableRecords.value.pop()
-
-    if (sensorData.value.ph > settings.value.maxPh) {
-      addLog(
-        `Waarschuwing: pH niveau (${sensorData.value.ph.toFixed(2)}) stijgt boven drempel ${settings.value.maxPh}`,
-        'warn',
-      )
+    if (!isOnline.value) {
+      addLog(`Verbinding hersteld met Node-RED (${nodeRedUrl.value})`, 'info')
     }
+    isOnline.value = true
+
+    if (!latest) {
+      lastUpdated.value = 'Verbonden (nog geen metingen voor dit device)'
+      return
+    }
+
+    sensorData.value = latest
+    hasSensorData.value = true
+
+    if (latest.relais !== undefined && !isSendingPump.value) {
+      pumpState.value.isRunning = latest.relais
+    }
+
+    const displayTime = formatRecordTime(latest.timestamp)
+    lastUpdated.value = displayTime
+
+    const signature = latest.timestamp
+      ? `${deviceId.value}:${latest.timestamp}`
+      : `${deviceId.value}:${latest.temperature}:${latest.ph}:${latest.tds}:${latest.distance}:${latest.relais ?? ''}`
+
+    if (signature !== lastSensorSignature) {
+      lastSensorSignature = signature
+      pushChartPoint(displayTime, latest.temperature, latest.ph)
+
+      const newRecord: HistoryRecord = {
+        time: displayTime,
+        timestamp: latest.timestamp,
+        device: deviceId.value,
+        temperature: latest.temperature,
+        ph: latest.ph,
+        tds: latest.tds,
+        distance: latest.distance,
+        pumpRunning: latest.relais ?? pumpState.value.isRunning,
+      }
+
+      const newest = tableRecords.value[0]
+      const alreadyExists =
+        newest !== undefined &&
+        ((latest.timestamp && newest.timestamp === latest.timestamp) ||
+          (!latest.timestamp &&
+            newest.time === newRecord.time &&
+            newest.temperature === newRecord.temperature &&
+            newest.ph === newRecord.ph))
+
+      if (!alreadyExists) {
+        tableRecords.value.unshift(newRecord)
+        if (tableRecords.value.length > 30) tableRecords.value.pop()
+      }
+    }
+
+    checkThresholdAlerts(latest)
   } catch (error) {
     console.error('Fout bij ophalen van data:', error)
 
     if (isOnline.value || loading.value) {
-      addLog('Kan geen verbinding maken met Node-RED', 'warn')
+      addLog(`Kan geen verbinding maken met Node-RED (${nodeRedUrl.value})`, 'warn')
     }
     isOnline.value = false
   } finally {
@@ -218,55 +468,165 @@ const fetchSensorData = async () => {
   }
 }
 
-const setPumpMode = (mode: PumpState['mode']) => {
+const refreshAllData = async () => {
+  await Promise.all([loadHistoryFromNodeRed(), fetchSensorData()])
+}
+
+const applyConnectionConfig = async () => {
+  const cleanedUrl = nodeRedUrl.value.trim().replace(/\/+$/, '')
+  const cleanedDevice = deviceId.value.trim()
+
+  if (!cleanedUrl || !cleanedDevice) {
+    setSaveFeedback('Vul een geldige Node-RED URL en Device ID in.', 'error')
+    return
+  }
+
+  nodeRedUrl.value = cleanedUrl
+  deviceId.value = cleanedDevice
+  localStorage.setItem(STORAGE_KEYS.nodeRedUrl, cleanedUrl)
+  localStorage.setItem(STORAGE_KEYS.deviceId, cleanedDevice)
+
+  lastSensorSignature = ''
+  lastAlertSignature = ''
+  tableRecords.value = []
+  history.labels = []
+  history.temp = []
+  history.ph = []
+  chartVersion.value += 1
+  loading.value = true
+
+  addLog(`Verbinding bijgewerkt: ${cleanedUrl} (device: ${cleanedDevice})`, 'info')
+  await Promise.all([loadSettingsFromNodeRed(), loadHistoryFromNodeRed(), fetchSensorData()])
+}
+
+const setPumpMode = async (mode: PumpMode) => {
   pumpState.value.mode = mode
+  persistSettingsLocally()
   addLog(`Waterpomp modus gewijzigd naar: ${mode}`, 'info')
+
+  isSendingPump.value = true
+  try {
+    await sendPumpCommand(
+      nodeRedUrl.value,
+      deviceId.value,
+      { action: 'SET_MODE', mode },
+      getAuthToken(),
+    )
+    setPumpFeedback(`Modus '${mode}' verstuurd naar Node-RED.`, 'success')
+  } catch {
+    setPumpFeedback(`Modus '${mode}' lokaal gezet (Node-RED offline).`, 'warn')
+  } finally {
+    isSendingPump.value = false
+  }
 }
 
 const updatePumpNumber = (field: 'intervalMin' | 'durationSec', value: number) => {
+  if (!Number.isFinite(value)) return
   pumpState.value[field] = value
 }
 
 const updateSetting = (field: keyof DashboardSettings, value: number) => {
+  if (!Number.isFinite(value)) return
   settings.value[field] = value
 }
 
 const togglePump = async (turnOn: boolean) => {
   pumpState.value.mode = 'Handmatig'
   pumpState.value.isRunning = turnOn
-  addLog(`Waterpomp handmatig ${turnOn ? 'GESTART' : 'GESTOPT'}`, turnOn ? 'info' : 'warn')
+  persistSettingsLocally()
 
+  const actionLabel = turnOn ? 'GESTART' : 'GESTOPT'
+  addLog(`Waterpomp handmatig ${actionLabel}`, turnOn ? 'info' : 'warn')
+
+  isSendingPump.value = true
   try {
-    await axios.post(`${NODE_RED_BASE_URL}/api/pump/${deviceId.value}`, {
-      action: turnOn ? 'START' : 'STOP',
-      mode: pumpState.value.mode,
-    })
+    await sendPumpCommand(
+      nodeRedUrl.value,
+      deviceId.value,
+      {
+        action: turnOn ? 'START' : 'STOP',
+        mode: 'Handmatig',
+      },
+      getAuthToken(),
+    )
+    setPumpFeedback(
+      `Commando '${turnOn ? 'START' : 'STOP'}' verstuurd naar Node-RED / TTN downlink.`,
+      'success',
+    )
   } catch (error) {
     console.warn('Kon pomp-commando nog niet naar Node-RED sturen:', error)
+    setPumpFeedback('Node-RED niet bereikbaar: pomp-commando niet verstuurd.', 'error')
+  } finally {
+    isSendingPump.value = false
   }
 }
 
+const validateSettings = (): string | null => {
+  if (settings.value.minPh >= settings.value.maxPh) {
+    return 'Minimale pH moet lager zijn dan maximale pH.'
+  }
+  if (settings.value.minPh < 0 || settings.value.maxPh > 14) {
+    return 'pH waardes moeten tussen 0 en 14 liggen.'
+  }
+  if (settings.value.minTds < 0 || settings.value.minWaterDistance < 0) {
+    return 'TDS en waterafstand mogen niet negatief zijn.'
+  }
+  if (pumpState.value.intervalMin < 1 || pumpState.value.durationSec < 1) {
+    return 'Pomp-interval en pompduur moeten minimaal 1 zijn.'
+  }
+  return null
+}
+
 const saveSettings = async () => {
-  saveSuccessMsg.value = 'Bezig met opslaan...'
+  const validationError = validateSettings()
+  if (validationError) {
+    setSaveFeedback(validationError, 'error')
+    return
+  }
+
+  isSavingSettings.value = true
+  saveFeedbackMsg.value = 'Bezig met opslaan...'
+  saveFeedbackType.value = 'info'
+
+  localStorage.setItem(STORAGE_KEYS.nodeRedUrl, nodeRedUrl.value.trim().replace(/\/+$/, ''))
+  localStorage.setItem(STORAGE_KEYS.deviceId, deviceId.value.trim())
+  persistSettingsLocally()
+
   addLog(
-    `Drempelwaardes aangepast (Max pH: ${settings.value.maxPh}, Streef Temp: ${settings.value.targetTemp}°C)`,
+    `Drempelwaardes aangepast (pH: ${settings.value.minPh}-${settings.value.maxPh}, Temp: ${settings.value.targetTemp}°C, TDS: ≥${settings.value.minTds} ppm)`,
     'info',
   )
 
   try {
-    await axios.put(`${NODE_RED_BASE_URL}/api/settings/${deviceId.value}`, {
-      ...settings.value,
-      pumpIntervalMin: pumpState.value.intervalMin,
-      pumpDurationSec: pumpState.value.durationSec,
-    })
-    saveSuccessMsg.value = 'Opgeslagen & verstuurd naar Node-RED!'
+    await saveDeviceSettings(
+      nodeRedUrl.value,
+      deviceId.value,
+      {
+        ...settings.value,
+        pumpMode: pumpState.value.mode,
+        pumpIntervalMin: pumpState.value.intervalMin,
+        pumpDurationSec: pumpState.value.durationSec,
+      },
+      getAuthToken(),
+    )
+    setSaveFeedback('Opgeslagen in MongoDB & verstuurd naar Node-RED!', 'success')
+    if (hasSensorData.value) {
+      lastAlertSignature = ''
+      checkThresholdAlerts(sensorData.value)
+    }
   } catch {
-    saveSuccessMsg.value = 'Lokaal opgeslagen (Node-RED offline)'
+    setSaveFeedback('Lokaal opgeslagen (Node-RED offline of CORS niet actief).', 'warn')
+  } finally {
+    isSavingSettings.value = false
   }
+}
 
-  window.setTimeout(() => {
-    saveSuccessMsg.value = ''
-  }, 3500)
+const resetSettings = () => {
+  settings.value = { ...DEFAULT_SETTINGS }
+  pumpState.value.intervalMin = DEFAULT_PUMP_STATE.intervalMin
+  pumpState.value.durationSec = DEFAULT_PUMP_STATE.durationSec
+  persistSettingsLocally()
+  setSaveFeedback('Standaardwaardes hersteld. Klik op Opslaan om naar Node-RED te sturen.', 'info')
 }
 
 const handleKeycloakLogin = () => {
@@ -279,12 +639,16 @@ const handleKeycloakLogout = () => {
   addLog('Gebruiker uitgelogd', 'info')
 }
 
-onMounted(() => {
-  fetchSensorData()
-  pollingInterval = window.setInterval(fetchSensorData, 3000)
+onMounted(async () => {
+  await loadSettingsFromNodeRed()
+  await loadHistoryFromNodeRed()
+  await fetchSensorData()
+  pollingInterval = window.setInterval(fetchSensorData, POLLING_INTERVAL_MS)
 })
 
 onUnmounted(() => {
   window.clearInterval(pollingInterval)
+  window.clearTimeout(saveMsgTimer)
+  window.clearTimeout(pumpMsgTimer)
 })
 </script>

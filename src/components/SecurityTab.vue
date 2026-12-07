@@ -2,7 +2,7 @@
   <section class="tab-panel">
     <div class="controls-grid">
       <div class="panel-card">
-        <h2 class="section-title">Authenticatie & Autorisatie (Keycloak OAuth 2.0)</h2>
+        <h2 class="section-title">Authenticatie &amp; Autorisatie (Keycloak OAuth 2.0)</h2>
         <p class="panel-desc">
           Dit tabblad is klaargezet voor de Security-koppeling met Keycloak (OAuth 2.0 / OpenID Connect) en HTTPS/SSL.
         </p>
@@ -18,6 +18,9 @@
           </div>
           <div class="sec-row">
             <span>Huidige Sessie Status:</span>
+            <strong :class="authState.isAuthenticated ? 'badge-ok' : 'badge-muted'">
+              {{ authState.isAuthenticated ? `Ingelogd als ${authState.username}` : 'Niet ingelogd' }}
+            </strong>
           </div>
         </div>
 
@@ -25,7 +28,12 @@
           <button type="button" class="btn-primary" @click="$emit('login')">
             Inloggen via Keycloak (OAuth)
           </button>
-          <button type="button" class="btn-secondary" :disabled="!authState.isAuthenticated" @click="$emit('logout')">
+          <button
+            type="button"
+            class="btn-secondary"
+            :disabled="!authState.isAuthenticated"
+            @click="$emit('logout')"
+          >
             Uitloggen
           </button>
         </div>

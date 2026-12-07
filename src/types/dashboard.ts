@@ -3,11 +3,15 @@ export interface SensorData {
   ph: number
   tds: number
   temperature: number
+  relais?: boolean
+  timestamp?: string
 }
+
+export type PumpMode = 'Auto' | 'Handmatig'
 
 export interface PumpState {
   isRunning: boolean
-  mode: 'Auto' | 'Handmatig'
+  mode: PumpMode
   intervalMin: number
   durationSec: number
 }
@@ -20,8 +24,24 @@ export interface DashboardSettings {
   minWaterDistance: number
 }
 
+export interface DeviceSettingsPayload extends DashboardSettings {
+  deviceId?: string
+  pumpMode: PumpMode
+  pumpIntervalMin: number
+  pumpDurationSec: number
+  updatedAt?: string
+}
+
+export type PumpCommandAction = 'START' | 'STOP' | 'SET_MODE'
+
+export interface PumpCommandPayload {
+  action: PumpCommandAction
+  mode: PumpMode
+}
+
 export interface HistoryRecord {
   time: string
+  timestamp?: string
   device: string
   temperature: number
   ph: number
@@ -39,7 +59,7 @@ export interface AuthState {
 export interface DashboardLog {
   time: string
   message: string
-  type: string
+  type: 'info' | 'warn' | 'error'
 }
 
 export interface ChartHistory {
@@ -47,3 +67,5 @@ export interface ChartHistory {
   temp: number[]
   ph: number[]
 }
+
+export type FeedbackType = 'info' | 'success' | 'warn' | 'error'

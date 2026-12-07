@@ -1,7 +1,7 @@
 <template>
   <section>
     <div class="sensor-grid">
-      <div class="card temp-card">
+      <div class="card temp-card" :class="{ 'card-alert': isTempAlert }">
         <div class="card-icon temp-icon">°C</div>
         <div class="card-content">
           <span class="label">Temperatuur</span>
@@ -9,10 +9,11 @@
             <span class="value">{{ sensorData.temperature.toFixed(1) }}</span>
             <span class="unit">°C</span>
           </div>
+          <span class="card-threshold">Doel: {{ settings.targetTemp.toFixed(1) }} °C (±2°C)</span>
         </div>
       </div>
 
-      <div class="card ph-card" :class="{ 'card-alert': sensorData.ph > settings.maxPh }">
+      <div class="card ph-card" :class="{ 'card-alert': isPhAlert }">
         <div class="card-icon ph-icon">pH</div>
         <div class="card-content">
           <span class="label">pH Waarde</span>
@@ -20,10 +21,11 @@
             <span class="value">{{ sensorData.ph.toFixed(2) }}</span>
             <span class="unit">pH</span>
           </div>
+          <span class="card-threshold">Bereik: {{ settings.minPh }} – {{ settings.maxPh }} pH</span>
         </div>
       </div>
 
-      <div class="card tds-card">
+      <div class="card tds-card" :class="{ 'card-alert': isTdsAlert }">
         <div class="card-icon tds-icon">TDS</div>
         <div class="card-content">
           <span class="label">Voeding (TDS)</span>
@@ -31,37 +33,42 @@
             <span class="value">{{ Math.round(sensorData.tds) }}</span>
             <span class="unit">ppm</span>
           </div>
+          <span class="card-threshold">Minimaal: {{ settings.minTds }} ppm</span>
         </div>
       </div>
 
-      <div class="card water-card">
+      <div class="card water-card" :class="{ 'card-alert': isWaterAlert }">
         <div class="card-icon water-icon">mm</div>
         <div class="card-content">
-          <span class="label">Waterniveau</span>
+          <span class="label">Waterafstand</span>
           <div class="value-container">
             <span class="value">{{ Math.round(sensorData.distance) }}</span>
             <span class="unit">mm</span>
           </div>
+          <span class="card-threshold">Max afstand: {{ settings.minWaterDistance }} mm</span>
         </div>
       </div>
 
       <div class="card pump-card">
         <div class="card-icon pump-icon">P</div>
         <div class="card-content">
-          <span class="label">Waterpomp</span>
+          <span class="label">Waterpomp / Relais</span>
           <div class="value-container">
             <span class="value pump-status-text" :class="{ 'pump-on': pumpState.isRunning }">
               {{ pumpState.isRunning ? 'ACTIEF' : 'UIT' }}
             </span>
             <span class="unit">({{ pumpState.mode }})</span>
           </div>
+          <span class="card-threshold">
+            Interval: {{ pumpState.intervalMin }}m · Duur: {{ pumpState.durationSec }}s
+          </span>
         </div>
       </div>
     </div>
 
     <div class="extended-grid">
       <div class="chart-section">
-        <h2 class="section-title">Temperatuur & pH Verloop</h2>
+        <h2 class="section-title">Temperatuur &amp; pH Verloop</h2>
         <div class="chart-container">
           <canvas ref="chartCanvas"></canvas>
         </div>
@@ -81,9 +88,15 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Chart from 'chart.js/auto'
-import type { ChartHistory, DashboardLog, DashboardSettings, PumpState, SensorData } from '../types/dashboard'
+import type {
+  ChartHistory,
+  DashboardLog,
+  DashboardSettings,
+  PumpState,
+  SensorData,
+} from '../types/dashboard'
 
 const props = defineProps<{
   sensorData: SensorData
@@ -92,7 +105,28 @@ const props = defineProps<{
   logs: DashboardLog[]
   history: ChartHistory
   chartVersion: number
+  hasSensorData: boolean
 }>()
+
+const isTempAlert = computed(
+  () =>
+    props.hasSensorData &&
+    Math.abs(props.sensorData.temperature - props.settings.targetTemp) > 2,
+)
+
+const isPhAlert = computed(
+  () =>
+    props.hasSensorData &&
+    (props.sensorData.ph < props.settings.minPh || props.sensorData.ph > props.settings.maxPh),
+)
+
+const isTdsAlert = computed(
+  () => props.hasSensorData && props.sensorData.tds < props.settings.minTds,
+)
+
+const isWaterAlert = computed(
+  () => props.hasSensorData && props.sensorData.distance > props.settings.minWaterDistance,
+)
 
 const chartCanvas = ref<HTMLCanvasElement | null>(null)
 let chartInstance: Chart<'line', number[], string> | undefined
@@ -144,13 +178,19 @@ onMounted(() => {
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
-        y: { type: 'linear', display: true, position: 'left', min: 18, max: 26 },
+        y: {
+          type: 'linear',
+          display: true,
+          position: 'left',
+          suggestedMin: 18,
+          suggestedMax: 26,
+        },
         y1: {
           type: 'linear',
           display: true,
           position: 'right',
-          min: 4,
-          max: 8,
+          suggestedMin: 4,
+          suggestedMax: 8,
           grid: { drawOnChartArea: false },
         },
       },
