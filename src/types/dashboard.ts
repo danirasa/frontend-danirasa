@@ -50,10 +50,22 @@ export interface HistoryRecord {
   pumpRunning: boolean
 }
 
+export type UserRole = 'Admin' | 'Grower' | 'Viewer'
+
 export interface AuthState {
   isAuthenticated: boolean
   username: string
+  fullName?: string
+  email?: string
+  roles: UserRole[]
+  primaryRole: UserRole
+  canControl: boolean
+  canManageConnection: boolean
   tokenPreview: string
+  keycloakUrl: string
+  realm: string
+  clientId: string
+  tokenExpiresAt?: string
 }
 
 export interface DashboardLog {

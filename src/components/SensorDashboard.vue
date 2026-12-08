@@ -14,6 +14,7 @@
           <span class="nav-label">Dashboard</span>
         </a>
         <a
+          v-if="authState.canControl"
           href="#"
           :class="{ active: activeTab === 'controls' }"
           @click.prevent="activeTab = 'controls'"
@@ -35,6 +36,18 @@
           <span class="nav-label">Account (OAuth)</span>
         </a>
       </nav>
+
+      <div class="sidebar-user">
+        <div class="sidebar-user-info">
+          <span class="sidebar-username">{{ authState.username }}</span>
+          <span class="role-badge" :class="`role-${authState.primaryRole.toLowerCase()}`">
+            {{ authState.primaryRole }}
+          </span>
+        </div>
+        <button type="button" class="sidebar-logout-btn" @click="handleKeycloakLogout">
+          Uitloggen
+        </button>
+      </div>
     </aside>
 
     <main class="main-content">
@@ -63,11 +76,12 @@
         :has-sensor-data="hasSensorData"
       />
       <ControlsTab
-        v-if="activeTab === 'controls'"
+        v-if="activeTab === 'controls' && authState.canControl"
         :pump-state="pumpState"
         :settings="settings"
         :device-id="deviceId"
         :node-red-url="nodeRedUrl"
+        :can-manage-connection="authState.canManageConnection"
         :is-online="isOnline"
         :is-saving-settings="isSavingSettings"
         :is-sending-pump="isSendingPump"
@@ -98,6 +112,7 @@
         :auth-state="authState"
         @login="handleKeycloakLogin"
         @logout="handleKeycloakLogout"
+        @refresh-token="handleKeycloakRefresh"
       />
 
       <footer class="footer-info">
@@ -116,6 +131,12 @@ import DashboardTab from './DashboardTab.vue'
 import HistoryTab from './HistoryTab.vue'
 import SecurityTab from './SecurityTab.vue'
 import {
+  authState,
+  getValidAccessToken,
+  loginWithKeycloak,
+  logoutFromKeycloak,
+} from '../services/keycloak'
+import {
   fetchDeviceSettings,
   fetchLatestSensorData,
   fetchSensorHistory,
@@ -124,7 +145,6 @@ import {
   sendPumpCommand,
 } from '../services/nodeRedApi'
 import type {
-  AuthState,
   ChartHistory,
   DashboardLog,
   DashboardSettings,
@@ -213,11 +233,6 @@ const pumpState = ref<PumpState>({ ...DEFAULT_PUMP_STATE })
 const settings = ref<DashboardSettings>({ ...DEFAULT_SETTINGS })
 
 const tableRecords = ref<HistoryRecord[]>([])
-const authState = ref<AuthState>({
-  isAuthenticated: false,
-  username: 'Teeltbeheerder',
-  tokenPreview: 'eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUI...',
-})
 
 const logs = ref<DashboardLog[]>([
   {
@@ -233,8 +248,7 @@ const history: ChartHistory = {
   ph: [],
 }
 
-const getAuthToken = (): string | undefined =>
-  authState.value.isAuthenticated ? authState.value.tokenPreview : undefined
+const getAuthToken = (): Promise<string | undefined> => getValidAccessToken()
 
 const addLog = (message: string, type: DashboardLog['type'] = 'info') => {
   logs.value.unshift({
@@ -361,7 +375,8 @@ const checkThresholdAlerts = (data: SensorData) => {
 const loadSettingsFromNodeRed = async () => {
   loadSettingsLocally()
   try {
-    const remote = await fetchDeviceSettings(nodeRedUrl.value, deviceId.value, getAuthToken())
+    const token = await getAuthToken()
+    const remote = await fetchDeviceSettings(nodeRedUrl.value, deviceId.value, token)
     if (!remote) return
 
     if (remote.minPh !== undefined) settings.value.minPh = remote.minPh
@@ -389,7 +404,8 @@ const loadSettingsFromNodeRed = async () => {
 const loadHistoryFromNodeRed = async () => {
   isLoadingHistory.value = true
   try {
-    const records = await fetchSensorHistory(nodeRedUrl.value, deviceId.value, 30, getAuthToken())
+    const token = await getAuthToken()
+    const records = await fetchSensorHistory(nodeRedUrl.value, deviceId.value, 30, token)
     if (records.length > 0) {
       tableRecords.value = records
       historySource.value = 'mongodb'
@@ -410,7 +426,8 @@ const loadHistoryFromNodeRed = async () => {
 
 const fetchSensorData = async () => {
   try {
-    const latest = await fetchLatestSensorData(nodeRedUrl.value, deviceId.value, getAuthToken())
+    const token = await getAuthToken()
+    const latest = await fetchLatestSensorData(nodeRedUrl.value, deviceId.value, token)
 
     if (!isOnline.value) {
       addLog(`Verbinding hersteld met Node-RED (${apiDisplayLabel.value})`, 'info')
@@ -484,6 +501,11 @@ const refreshAllData = async () => {
 }
 
 const applyConnectionConfig = async () => {
+  if (!authState.value.canManageConnection) {
+    setSaveFeedback('Alleen een Admin mag verbindingsinstellingen aanpassen.', 'error')
+    return
+  }
+
   const cleanedUrl = nodeRedUrl.value.trim().replace(/\/+$/, '')
   const cleanedDevice = deviceId.value.trim()
 
@@ -511,17 +533,23 @@ const applyConnectionConfig = async () => {
 }
 
 const setPumpMode = async (mode: PumpMode) => {
+  if (!authState.value.canControl) {
+    setPumpFeedback('Geen rechten om de waterpomp te besturen (Grower of Admin vereist).', 'error')
+    return
+  }
+
   pumpState.value.mode = mode
   persistSettingsLocally()
   addLog(`Waterpomp modus gewijzigd naar: ${mode}`, 'info')
 
   isSendingPump.value = true
   try {
+    const token = await getAuthToken()
     await sendPumpCommand(
       nodeRedUrl.value,
       deviceId.value,
       { action: 'SET_MODE', mode },
-      getAuthToken(),
+      token,
     )
     setPumpFeedback(`Modus '${mode}' verstuurd naar Node-RED.`, 'success')
   } catch {
@@ -542,6 +570,11 @@ const updateSetting = (field: keyof DashboardSettings, value: number) => {
 }
 
 const togglePump = async (turnOn: boolean) => {
+  if (!authState.value.canControl) {
+    setPumpFeedback('Geen rechten om de waterpomp te besturen (Grower of Admin vereist).', 'error')
+    return
+  }
+
   pumpState.value.mode = 'Handmatig'
   pumpState.value.isRunning = turnOn
   persistSettingsLocally()
@@ -551,6 +584,7 @@ const togglePump = async (turnOn: boolean) => {
 
   isSendingPump.value = true
   try {
+    const token = await getAuthToken()
     await sendPumpCommand(
       nodeRedUrl.value,
       deviceId.value,
@@ -558,7 +592,7 @@ const togglePump = async (turnOn: boolean) => {
         action: turnOn ? 'START' : 'STOP',
         mode: 'Handmatig',
       },
-      getAuthToken(),
+      token,
     )
     setPumpFeedback(
       `Commando '${turnOn ? 'START' : 'STOP'}' verstuurd naar Node-RED / TTN downlink.`,
@@ -589,6 +623,11 @@ const validateSettings = (): string | null => {
 }
 
 const saveSettings = async () => {
+  if (!authState.value.canControl) {
+    setSaveFeedback('Geen rechten om waardes aan te passen (Grower of Admin vereist).', 'error')
+    return
+  }
+
   const validationError = validateSettings()
   if (validationError) {
     setSaveFeedback(validationError, 'error')
@@ -599,8 +638,10 @@ const saveSettings = async () => {
   saveFeedbackMsg.value = 'Bezig met opslaan...'
   saveFeedbackType.value = 'info'
 
-  localStorage.setItem(STORAGE_KEYS.nodeRedUrl, nodeRedUrl.value.trim().replace(/\/+$/, ''))
-  localStorage.setItem(STORAGE_KEYS.deviceId, deviceId.value.trim())
+  if (authState.value.canManageConnection) {
+    localStorage.setItem(STORAGE_KEYS.nodeRedUrl, nodeRedUrl.value.trim().replace(/\/+$/, ''))
+    localStorage.setItem(STORAGE_KEYS.deviceId, deviceId.value.trim())
+  }
   persistSettingsLocally()
 
   addLog(
@@ -609,6 +650,7 @@ const saveSettings = async () => {
   )
 
   try {
+    const token = await getAuthToken()
     await saveDeviceSettings(
       nodeRedUrl.value,
       deviceId.value,
@@ -618,7 +660,7 @@ const saveSettings = async () => {
         pumpIntervalMin: pumpState.value.intervalMin,
         pumpDurationSec: pumpState.value.durationSec,
       },
-      getAuthToken(),
+      token,
     )
     setSaveFeedback('Opgeslagen in MongoDB & verstuurd naar Node-RED!', 'success')
     if (hasSensorData.value) {
@@ -633,6 +675,11 @@ const saveSettings = async () => {
 }
 
 const resetSettings = () => {
+  if (!authState.value.canControl) {
+    setSaveFeedback('Geen rechten om waardes te resetten (Grower of Admin vereist).', 'error')
+    return
+  }
+
   settings.value = { ...DEFAULT_SETTINGS }
   pumpState.value.intervalMin = DEFAULT_PUMP_STATE.intervalMin
   pumpState.value.durationSec = DEFAULT_PUMP_STATE.durationSec
@@ -640,17 +687,27 @@ const resetSettings = () => {
   setSaveFeedback('Standaardwaardes hersteld. Klik op Opslaan om naar Node-RED te sturen.', 'info')
 }
 
-const handleKeycloakLogin = () => {
-  authState.value.isAuthenticated = true
-  addLog('Gebruiker ingelogd via Keycloak OAuth 2.0', 'info')
+const handleKeycloakLogin = async () => {
+  await loginWithKeycloak()
 }
 
-const handleKeycloakLogout = () => {
-  authState.value.isAuthenticated = false
-  addLog('Gebruiker uitgelogd', 'info')
+const handleKeycloakLogout = async () => {
+  addLog('Gebruiker uitgelogd via Keycloak', 'info')
+  await logoutFromKeycloak()
+}
+
+const handleKeycloakRefresh = async () => {
+  const token = await getValidAccessToken()
+  if (token) {
+    addLog('Keycloak JWT-token vernieuwd', 'info')
+  }
 }
 
 onMounted(async () => {
+  addLog(
+    `Ingelogd via Keycloak als ${authState.value.username} (${authState.value.primaryRole})`,
+    'info',
+  )
   await loadSettingsFromNodeRed()
   await loadHistoryFromNodeRed()
   await fetchSensorData()

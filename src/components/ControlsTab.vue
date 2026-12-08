@@ -1,12 +1,12 @@
 <template>
   <section class="tab-panel">
-    <div class="panel-card connection-card">
+    <div v-if="canManageConnection" class="panel-card connection-card">
       <div class="panel-header-row">
         <div>
           <h2 class="section-title">Node-RED &amp; Device Koppeling</h2>
           <p class="panel-desc">
             Stel hier het adres van jouw Node-RED omgeving en het actieve TTN Device ID in. Deze instellingen worden
-            lokaal bewaard.
+            lokaal bewaard. (Alleen zichtbaar voor Admin)
           </p>
         </div>
         <span class="connection-pill" :class="isOnline ? 'pill-online' : 'pill-offline'">
@@ -231,6 +231,7 @@ defineProps<{
   settings: DashboardSettings
   deviceId: string
   nodeRedUrl: string
+  canManageConnection: boolean
   isOnline: boolean
   isSavingSettings: boolean
   isSendingPump: boolean

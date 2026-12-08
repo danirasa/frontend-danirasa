@@ -10,6 +10,13 @@ const DIST_DIR = path.join(__dirname, 'dist')
 
 const PORT = Number(process.env.PORT) || 8080
 const NODE_RED_TARGET = (process.env.NODE_RED_URL || 'http://134.98.141.11:1880').replace(/\/+$/, '')
+const KEYCLOAK_CONFIG = {
+  url: (
+    process.env.KEYCLOAK_URL || 'https://hydro-keycloak.belgiumcentral.cloudapp.azure.com'
+  ).replace(/\/+$/, ''),
+  realm: process.env.KEYCLOAK_REALM || 'HydroponicsRealm',
+  clientId: process.env.KEYCLOAK_CLIENT_ID || 'hydroponics-frontend',
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -106,10 +113,20 @@ const server = http.createServer((req, res) => {
     proxyToNodeRed(req, res)
     return
   }
+  const pathname = new URL(urlPath, `http://localhost:${PORT}`).pathname
+  if (pathname === '/auth-config.json') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
+    res.end(JSON.stringify(KEYCLOAK_CONFIG))
+    return
+  }
   serveStatic(req, res)
 })
 
 server.listen(PORT, () => {
   console.log(`HydroFarm server draait op poort ${PORT}`)
   console.log(`API proxy actief: /api/* -> ${NODE_RED_TARGET}/api/*`)
+  console.log(`Keycloak actief: ${KEYCLOAK_CONFIG.url} (realm: ${KEYCLOAK_CONFIG.realm})`)
 })
