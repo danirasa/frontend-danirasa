@@ -193,16 +193,16 @@
 
           <div class="form-row">
             <div class="form-field">
-              <label for="min-water">Max. Waterafstand / Alarmgrens (mm)</label>
+              <label for="min-water">Max. Waterafstand / Alarmgrens (cm)</label>
               <input
                 id="min-water"
                 type="number"
-                step="5"
+                step="0.5"
                 min="0"
                 :value="settings.minWaterDistance"
                 @input="updateSetting('minWaterDistance', $event)"
               />
-              <span class="field-hint">HC-SR04 meet afstand tot wateroppervlak: hoger = lager waterpeil.</span>
+              <span class="field-hint">HC-SR04 meet afstand tot wateroppervlak in cm (automatisch omgerekend van mm): hoger = lager waterpeil.</span>
             </div>
           </div>
 

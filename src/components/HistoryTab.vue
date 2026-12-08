@@ -23,7 +23,7 @@
               <th>Temperatuur (°C)</th>
               <th>pH Waarde</th>
               <th>Voeding (ppm)</th>
-              <th>Waterafstand (mm)</th>
+              <th>Waterafstand (cm)</th>
               <th>Pomp / Relais</th>
             </tr>
           </thead>
@@ -53,7 +53,7 @@
               </td>
               <td>
                 <span :class="{ 'text-warn': record.distance > settings.minWaterDistance }">
-                  {{ Math.round(record.distance) }} mm
+                  {{ record.distance.toFixed(1) }} cm
                 </span>
               </td>
               <td>{{ record.pumpRunning ? 'Actief' : 'Stand-by' }}</td>

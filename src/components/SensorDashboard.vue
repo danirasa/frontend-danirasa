@@ -182,7 +182,7 @@ const DEFAULT_SETTINGS: DashboardSettings = {
   maxPh: 6.5,
   targetTemp: 21.5,
   minTds: 600,
-  minWaterDistance: 100,
+  minWaterDistance: 10,
 }
 
 const DEFAULT_PUMP_STATE: PumpState = {
@@ -359,7 +359,7 @@ const checkThresholdAlerts = (data: SensorData) => {
 
   if (data.distance > 0 && data.distance > settings.value.minWaterDistance) {
     alerts.push(
-      `Waterafstand (${Math.round(data.distance)} mm) boven grens (${settings.value.minWaterDistance} mm — waterpeil laag)`,
+      `Waterafstand (${data.distance.toFixed(1)} cm) boven grens (${settings.value.minWaterDistance.toFixed(1)} cm — waterpeil laag)`,
     )
   }
 

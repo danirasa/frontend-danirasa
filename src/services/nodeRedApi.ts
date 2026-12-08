@@ -26,6 +26,9 @@ const toSafeNumber = (value: unknown, fallback = 0): number => {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
+const mmToCm = (mm: number): number => Math.round((mm / 10) * 10) / 10
+const cmToMm = (cm: number): number => Math.round(cm * 10)
+
 const toOptionalBoolean = (value: unknown): boolean | undefined => {
   if (typeof value === 'boolean') return value
   if (typeof value === 'number') return value === 1
@@ -101,7 +104,7 @@ export const parseSensorData = (raw: unknown): SensorData | null => {
     temperature: toSafeNumber(record.temperature, 0),
     ph: toSafeNumber(record.ph, 0),
     tds: toSafeNumber(record.tds, 0),
-    distance: toSafeNumber(record.distance, 0),
+    distance: mmToCm(toSafeNumber(record.distance, 0)),
     ...(relais !== undefined ? { relais } : {}),
     ...(timestamp ? { timestamp } : {}),
   }
@@ -158,7 +161,7 @@ export const fetchSensorHistory = async (
       temperature: toSafeNumber(rec.temperature, 0),
       ph: toSafeNumber(rec.ph, 0),
       tds: toSafeNumber(rec.tds, 0),
-      distance: toSafeNumber(rec.distance, 0),
+      distance: mmToCm(toSafeNumber(rec.distance, 0)),
       pumpRunning,
     })
   }
@@ -191,7 +194,7 @@ export const fetchDeviceSettings = async (
   if (record.targetTemp !== undefined) result.targetTemp = toSafeNumber(record.targetTemp)
   if (record.minTds !== undefined) result.minTds = toSafeNumber(record.minTds)
   if (record.minWaterDistance !== undefined) {
-    result.minWaterDistance = toSafeNumber(record.minWaterDistance)
+    result.minWaterDistance = mmToCm(toSafeNumber(record.minWaterDistance))
   }
   const pumpMode = parsePumpMode(record.pumpMode ?? record.mode)
   if (pumpMode) result.pumpMode = pumpMode
@@ -219,6 +222,7 @@ export const saveDeviceSettings = async (
     url,
     {
       ...payload,
+      minWaterDistance: cmToMm(payload.minWaterDistance),
       deviceId,
       updatedAt: new Date().toISOString(),
     },

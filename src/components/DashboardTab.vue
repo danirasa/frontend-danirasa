@@ -38,14 +38,14 @@
       </div>
 
       <div class="card water-card" :class="{ 'card-alert': isWaterAlert }">
-        <div class="card-icon water-icon">mm</div>
+        <div class="card-icon water-icon">cm</div>
         <div class="card-content">
           <span class="label">Waterafstand</span>
           <div class="value-container">
-            <span class="value">{{ Math.round(sensorData.distance) }}</span>
-            <span class="unit">mm</span>
+            <span class="value">{{ sensorData.distance.toFixed(1) }}</span>
+            <span class="unit">cm</span>
           </div>
-          <span class="card-threshold">Max afstand: {{ settings.minWaterDistance }} mm</span>
+          <span class="card-threshold">Max afstand: {{ settings.minWaterDistance.toFixed(1) }} cm</span>
         </div>
       </div>
 
