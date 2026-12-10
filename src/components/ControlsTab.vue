@@ -202,7 +202,7 @@
                 :value="settings.minWaterDistance"
                 @input="updateSetting('minWaterDistance', $event)"
               />
-              <span class="field-hint">HC-SR04 meet afstand tot wateroppervlak in cm (automatisch omgerekend van mm): hoger = lager waterpeil.</span>
+              <span class="field-hint">HC-SR04 meet afstand tot wateroppervlak in cm: hoger = lager waterpeil.</span>
             </div>
           </div>
 
